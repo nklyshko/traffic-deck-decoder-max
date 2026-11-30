@@ -55,24 +55,28 @@ TLS must be decrypted by the capture pipeline before MAX receives payload bytes.
 
 ## Develop and test
 
-The `wheels/` directory contains an exported compatible SDK wheel and its provenance manifest.
-There is no absolute SDK dependency on a TrafficDeck checkout or app bundle.
+Export a compatible SDK from your installed TrafficDeck into the generated, Git-ignored
+`wheels/` directory. SDK wheels and their provenance manifest are not committed to this
+repository. There is no absolute SDK dependency on a TrafficDeck checkout or app bundle.
+
+On a fresh clone:
 
 ```sh
+trafficdeck sdk export ./wheels --sdk decoders
+uv lock --upgrade-package trafficdeck-decoder-sdk
 uv sync --locked --group dev
 uv run --locked --group dev python -m pytest
 uv build --wheel
 ```
 
-To obtain an SDK for a different TrafficDeck build, export into a new directory and deliberately
-replace the old export only after checking compatibility, then regenerate `uv.lock`:
+The lock refresh accommodates a different compatible SDK build; review and retain the
+updated text lockfile if desired. For later development with the same SDK, `make test` is
+sufficient. To change the SDK build, deliberately remove only the generated `wheels/`
+directory, export again, and repeat the lock refresh and sync. Export refuses conflicting
+artifacts rather than silently overwriting them. Do not commit generated wheels.
 
-```sh
-trafficdeck sdk export ./new-sdk-wheels --sdk decoders
-```
-
-TrafficDeck supplies its own exact compatible SDK when executing this package; the vendored
-wheel and `uv.lock` are for standalone development, not transitive host installation rules.
+TrafficDeck supplies its own exact compatible SDK when executing this package; the local
+SDK export and `uv.lock` are for standalone development, not transitive host installation rules.
 
 ## Protocol coverage
 
@@ -86,5 +90,5 @@ wheel and `uv.lock` are for standalone development, not transitive host installa
 ## License
 
 This code was extracted from TrafficDeck, which currently has no declared software license.
-No license grant is implied by this repository or its vendored SDK wheel. Select an appropriate
+No license grant is implied by this repository or an exported SDK wheel. Select an appropriate
 license before publishing or redistributing either package.
