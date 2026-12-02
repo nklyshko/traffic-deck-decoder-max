@@ -31,6 +31,19 @@ OPCODE_NAMES = {
     91: "CommentsInfo", 162: "ComplaintsSync", 163: "CallHistorySync",
     180: "MessageReactions", 208: "StoriesFeed", 209: "StoriesByOwner",
     258: "ChatReactionsSettings", 272: "FoldersSync", 300: "FolderChats", 302: "BannersSync",
+    # Inferred from paired WebSocket messages in capture 32d1e408-e367-4326-904d-ba5470c21f03.
+    # Descriptive labels, not authoritative enum names; see README for evidence.
+    64: "SendMessage", 65: "Typing", 66: "DeleteMessages",
+    128: "MessageNotification", 181: "GetMessageReactionInfo",
+    # Additional Nov 30–Dec 2 captures: paired payloads and server notifications.
+    71: "GetMessagesByIds", 115: "SubmitPassword",
+    130: "ReadStateNotification", 132: "PresenceNotification",
+    198: "GetCommonChats", 256: "GetOrganizations",
+    289: "QrPoll", 291: "QrFinish",
+    # Describes the response; the token's purpose remains unconfirmed.
+    158: "GetToken",
+    # Tentative, user-approved: time=0 immediately after sending, empty ack.
+    177: "ClearDraft",
 }
 
 

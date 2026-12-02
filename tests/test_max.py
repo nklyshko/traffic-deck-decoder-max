@@ -50,6 +50,76 @@ def test_header_fields_labels_and_empty_ack():
             assert message.fields["max.seq"] == "65535" and message.fields["max.ver"] == "10"
 
 
+@pytest.mark.parametrize("opcode,name,request_payload,response_payload", [
+    (64, "SendMessage", {"chatId": -1, "message": {"cid": 7, "text": "synthetic", "attaches": [], "elements": []}, "notify": True},
+     {"chatId": -1, "message": {"cid": 7, "id": 8, "sender": 9, "text": "synthetic", "time": 1, "type": "USER"}, "mark": 0, "unread": 0}),
+    (65, "Typing", {"chatId": -1, "type": "TEXT"}, None),
+    (66, "DeleteMessages", {"chatId": -1, "messageIds": [8], "forMe": False}, {"chatId": -1, "messageIds": [8]}),
+    (181, "GetMessageReactionInfo", {"chatId": -1, "messageId": 8, "count": 20}, {"reactionInfo": None}),
+    (71, "GetMessagesByIds", {"chatId": -1, "messageIds": [8]}, {"chatId": -1, "messages": []}),
+    (115, "SubmitPassword", {"password": "synthetic-not-a-password", "trackId": "synthetic-track"}, {"profile": {}, "tokenAttrs": {}}),
+    (198, "GetCommonChats", {"count": 20, "userIds": [9]}, {"commonChats": [], "hasMore": False}),
+    (256, "GetOrganizations", {"organizationIds": [10]}, {"organizations": []}),
+    (289, "QrPoll", {"trackId": "synthetic-track"}, {"status": {}}),
+    (291, "QrFinish", {"trackId": "synthetic-track"}, {"passwordChallenge": {}, "tokenAttrs": {}}),
+])
+def test_payload_derived_request_response_names(opcode, name, request_payload, response_payload):
+    # Synthetic field shapes only; expectations intentionally independent of OPCODE_NAMES.
+    for cmd, from_client, value in ((0, True, request_payload), (1, False, response_payload)):
+        body = b"" if value is None else mp(value)
+        message = decode_frame(frame(body, opcode=opcode, cmd=cmd, seq=30, version=10), from_client)
+        assert message.fields["max.opcode"] == f"{name}({opcode})"
+        assert message.fields["max.seq"] == "30"
+        assert message.from_client is from_client
+        assert json.loads(message.payload) == ("[empty / ack]" if value is None else value)
+
+
+def test_server_message_notification_and_client_ack_share_name():
+    notification = {"chatId": -1, "message": {"id": 8, "text": "synthetic", "time": 1},
+                    "prevMessageId": 7, "mark": 0, "unread": 1, "ttl": 0}
+    ack = {"chatId": -1, "messageId": 8}
+    chunks = [
+        Chunk(False, frame(mp(notification), opcode=128, cmd=0, seq=1, version=10), ws_frame="binary"),
+        Chunk(True, frame(mp(ack), opcode=128, cmd=1, seq=1, version=10), ws_frame="binary"),
+    ]
+    messages = decode_chunks(MAXDecoder(), chunks, ConnMeta(Transport.WS))
+    assert [m.fields["max.opcode"] for m in messages] == ["MessageNotification(128)"] * 2
+    assert [m.fields["max.cmd"] for m in messages] == ["Request(0)", "Response(1)"]
+    assert [m.from_client for m in messages] == [False, True]
+    assert [json.loads(m.payload) for m in messages] == [notification, ack]
+
+
+@pytest.mark.parametrize("opcode,name,payload", [
+    (130, "ReadStateNotification", {"chatId": -1, "mark": 8, "setAsUnread": False, "userId": 9}),
+    (132, "PresenceNotification", {"presence": {}, "userId": 9}),
+])
+def test_payload_derived_server_notification_names(opcode, name, payload):
+    message = decode_frame(frame(mp(payload), opcode=opcode, cmd=0, version=10), False)
+    assert message.fields["max.opcode"] == f"{name}({opcode})"
+    assert message.fields["max.cmd"] == "Request(0)"
+    assert not message.from_client
+    assert json.loads(message.payload) == payload
+
+
+def test_get_token_request_and_response_label():
+    for cmd, from_client, payload in (
+        (0, True, {"userId": 9, "value": "synthetic"}),
+        (1, False, {"token": "synthetic-not-a-token", "token_lifetime_ts": 100, "token_refresh_ts": 50}),
+    ):
+        message = decode_frame(frame(mp(payload), opcode=158, cmd=cmd, version=10), from_client)
+        assert message.fields["max.opcode"] == "GetToken(158)"
+        assert json.loads(message.payload) == payload
+
+
+@pytest.mark.parametrize("target", ["chatId", "userId"])
+def test_tentative_clear_draft_name_for_both_conversation_targets(target):
+    for cmd, from_client, value in ((0, True, {target: 1, "time": 0}), (1, False, None)):
+        message = decode_frame(frame(b"" if value is None else mp(value), opcode=177, cmd=cmd, version=10), from_client)
+        assert message.fields["max.opcode"] == "ClearDraft(177)"
+        assert message.from_client is from_client
+        assert json.loads(message.payload) == ("[empty / ack]" if value is None else value)
+
+
 def test_incremental_framing_directions_completion_timestamp_and_ws():
     client = frame(mp({"x": 1}), cmd=1, opcode=0xf001)
     server = frame(mp("srv"), cmd=2, opcode=0xf002)

@@ -87,6 +87,50 @@ SDK export and `uv.lock` are for standalone development, not transitive host ins
 - Name matching for `oneme.ru` and `max.ru`, with a masked INIT prefix fallback.
 - Resource-limit and former Go fuzz-regression tests.
 
+### Payload-derived opcode names
+
+The following descriptive labels were inferred from WebSocket flow
+`8bd17f7e-fef6-4bfa-a81e-8e9f7bd577d9` in TrafficDeck capture
+`32d1e408-e367-4326-904d-ba5470c21f03`. They describe observed behavior,
+not confirmed official enum names. Only field shapes are recorded here;
+credentials, account IDs and message content are not fixtures.
+
+| Opcode | Label | Observed evidence |
+| --- | --- | --- |
+| `64` / `0x40` | `SendMessage` | Client sends `chatId`, `message` (`cid`, `text`, `attaches`, `elements`), `notify`; paired response adds message `id`, `sender`, `time` and chat state. |
+| `65` / `0x41` | `Typing` | Client sends `chatId`, `type: "TEXT"` before composing/sending; server returns an empty acknowledgement. The label covers the observed text-typing activity, not unobserved activity types. |
+| `66` / `0x42` | `DeleteMessages` | Client sends `chatId`, `messageIds`, `forMe`; paired response echoes `chatId` and `messageIds`. |
+| `128` / `0x80` | `MessageNotification` | Server-initiated request contains `chatId`, `message`, `prevMessageId`, `mark`, `unread`, `ttl`; client acknowledgement contains `chatId`, `messageId`. This is server-initiated even though its command is `Request(0)`. |
+| `181` / `0xb5` | `GetMessageReactionInfo` | Client requests `chatId`, `messageId`, `count`; paired response contains `reactionInfo`. Its captured value is null, so no reactor-list schema is inferred. |
+
+Additional inferred labels from the November 30–December 2 captures:
+
+| Opcode | Label | Observed evidence | Capture |
+| --- | --- | --- | --- |
+| `71` / `0x47` | `GetMessagesByIds` | Request: `chatId`, `messageIds`; paired response: `chatId`, `messages`. | `910b3960-a265-4fac-b513-d62cdb088563` |
+| `115` / `0x73` | `SubmitPassword` | Request: `password`, `trackId`; paired response: `profile`, `tokenAttrs`, following a QR password challenge. | `9e00919d-ba37-4d9a-9a54-910b6b4b0ea7` |
+| `130` / `0x82` | `ReadStateNotification` | Server-initiated request: `chatId`, `mark`, `setAsUnread`, `userId`. | `65bd9591-8881-4932-82f0-044f50f90116` |
+| `132` / `0x84` | `PresenceNotification` | Server-initiated request: `presence`, `userId`. | `910b3960-a265-4fac-b513-d62cdb088563` |
+| `198` / `0xc6` | `GetCommonChats` | Request: `count`, `userIds`; paired response: `commonChats`, `hasMore`. | `910b3960-a265-4fac-b513-d62cdb088563` |
+| `256` / `0x100` | `GetOrganizations` | Request: `organizationIds`; paired response: `organizations`. | `418da980-e6d7-42a3-84e3-cbc5fde0d379` |
+| `289` / `0x121` | `QrPoll` | Request: `trackId`; paired response: `status` in the QR authentication flow. | `9e00919d-ba37-4d9a-9a54-910b6b4b0ea7` |
+| `291` / `0x123` | `QrFinish` | Request: `trackId`; paired response: `passwordChallenge`, `tokenAttrs` in the QR authentication flow. Finishing QR approval can still require a password. | `9e00919d-ba37-4d9a-9a54-910b6b4b0ea7` |
+
+Opcode `158` / `0x9e` is labeled **`GetToken`**, describing the observed response:
+a request with `userId`, `value` returns `token`, `token_lifetime_ts`,
+`token_refresh_ts` in capture `418da980-e6d7-42a3-84e3-cbc5fde0d379`.
+The token's purpose and whether this is an exchange or renewal are not established.
+Tests use only synthetic values, never captured passwords/tokens.
+
+Opcode `177` / `0xb1` is labeled **`ClearDraft` tentatively**, with user approval.
+In capture `32d1e408-e367-4326-904d-ba5470c21f03`, its two requests contain
+`time: 0` and either `chatId` or `userId`, approximately 192 ms and 133 ms after
+outgoing message requests, followed by empty acknowledgements. This suggests
+resetting conversation draft state after sending, but does not prove the
+semantics or establish what nonzero timestamps mean. This label is a hypothesis,
+not an official enum name. Other unknown opcodes retain the `op0x...` fallback.
+Naming does not change framing, decoding or direction.
+
 ## License
 
 This code was extracted from TrafficDeck, which currently has no declared software license.
