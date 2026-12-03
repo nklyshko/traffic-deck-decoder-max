@@ -1,13 +1,43 @@
 # TrafficDeck MAX decoder
 
-An independent Python decoder for MAX messenger traffic over TCP/TLS and binary WebSocket
-messages. It uses TrafficDeck's public decoder SDK and is discovered through the
-`trafficdeck.decoders` entry point; it does not implement a server or import host internals.
+An external decoder that adds MAX messenger protocol support to
+[**TrafficDeck**](https://github.com/nklyshko/traffic-deck). This repository contains the
+MAX decoder plugin, not the TrafficDeck application.
+
+## About TrafficDeck
+
+[TrafficDeck](https://github.com/nklyshko/traffic-deck) is a network traffic capture and
+inspection tool. It captures traffic from browsers, Android devices and proxies, or
+imports existing packet captures, then decodes and stores it in self-contained SQLite
+sessions for inspection in a terminal UI or through its gRPC and MCP interfaces.
+
+TrafficDeck supports HTTP/1.1, HTTP/2, HTTP/3 and WebSocket, with TLS decryption when
+key logs are available. External decoders such as this one extend it to custom binary
+protocols, letting you inspect application messages alongside other captured traffic.
+
+- **[Main TrafficDeck repository](https://github.com/nklyshko/traffic-deck)** — application,
+  source code and project overview.
+- **[Install TrafficDeck](https://github.com/nklyshko/traffic-deck#install)** and
+  **[quick start](https://github.com/nklyshko/traffic-deck#quick-start)** — set up the host
+  application before installing this plugin.
+- **[Capture sources](https://github.com/nklyshko/traffic-deck/blob/main/docs/capture-sources.md)**
+  — browser, Android, proxy and packet-capture workflows.
+- **[Custom decoders](https://github.com/nklyshko/traffic-deck/blob/main/docs/decoders.md)**
+  — how protocol decoders fit into TrafficDeck.
+
+## About this decoder
+
+This independent Python plugin decodes MAX messenger traffic over TCP/TLS and binary
+WebSocket messages. It uses TrafficDeck's public decoder SDK and is discovered through
+the `trafficdeck.decoders` entry point; it does not implement a server or import host
+internals. See [Protocol coverage](#protocol-coverage) for supported encodings and
+payload-derived opcode names.
 
 ## Use with TrafficDeck
 
-Requires an already installed TrafficDeck implementing ADR-0016, Python 3 and `uv` on PATH.
-From this repository run:
+First [install TrafficDeck](https://github.com/nklyshko/traffic-deck#install). You need a
+version with external decoder support (`trafficdeck decoders` commands / ADR-0016),
+Python 3 and `uv` on PATH. From this repository run:
 
 ```sh
 make install
