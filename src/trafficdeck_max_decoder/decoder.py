@@ -12,9 +12,9 @@ import struct
 import msgpack
 import zstandard
 
-from trafficdeck_decoder_sdk import Chunk, ConnMeta, Decoder, MatchRules, Message, Prefix, Session, Transport
+from trafficdeck_decoder_sdk import Chunk, ConnMeta, Decoder, MatchMode, MatchRules, Message, Prefix, Session, Transport
 
-MAX_DECOMPRESSED = 64 << 20
+MAX_DECOMPRESSED = 15 << 20
 MAX_MSGPACK_BODY = 8 << 20
 MSGPACK_MAX_DEPTH = 64
 LIMIT_FIELD = "max.limit"
@@ -31,6 +31,25 @@ OPCODE_NAMES = {
     91: "CommentsInfo", 162: "ComplaintsSync", 163: "CallHistorySync",
     180: "MessageReactions", 208: "StoriesFeed", 209: "StoriesByOwner",
     258: "ChatReactionsSettings", 272: "FoldersSync", 300: "FolderChats", 302: "BannersSync",
+    # Inferred from paired WebSocket messages.
+    # Descriptive labels, not authoritative enum names; see README for evidence.
+    64: "SendMessage", 65: "Typing", 66: "DeleteMessages",
+    128: "MessageNotification", 181: "GetMessageReactionInfo",
+    # Additional labels inferred from paired payloads and server notifications.
+    71: "GetMessagesByIds", 115: "SubmitPassword",
+    130: "ReadStateNotification", 132: "PresenceNotification",
+    198: "GetCommonChats", 256: "GetOrganizations",
+    289: "QrPoll", 291: "QrFinish",
+    30: "SyncAnimojiReactions",
+    160: "GetBotWebAppUrl", 240: "GetPinnedMessagesState", 241: "GetPinnedMessages",
+    # Tentative: signed phone data for a bot; exact authorization semantics unknown.
+    106: "GetBotPhoneAuth",
+    # Tentative: entityId request, empty buttons response; button purpose unknown.
+    308: "GetEntityButtons",
+    # Describes the response; the token's purpose remains unconfirmed.
+    158: "GetToken",
+    # Tentative: time=0 immediately after sending, empty ack.
+    177: "ClearDraft",
 }
 
 
@@ -435,7 +454,7 @@ class MAXSession(Session):
             message = decode_frame(bytes(buf[offset:offset + length]), chunk.from_client, chunk.ts_unix_micros)
             output_bytes += len(message.payload) + 256
             if output_bytes > MAX_DECOMPRESSED:
-                raise ValueError("MAX chunk output exceeds 64 MiB")
+                raise ValueError(f"MAX chunk output exceeds {MAX_DECOMPRESSED >> 20} MiB")
             why = message.fields.get(LIMIT_FIELD)
             if why and why not in self._logged:
                 self._logged.add(why)
@@ -447,14 +466,27 @@ class MAXSession(Session):
         return messages
 
 
-class MAXDecoder(Decoder):
+MAX_MATCH_RULES = (MatchRules(
+    combine=MatchMode.ALL,
+    host=("oneme.ru", "max.ru"),
+    prefix=(Prefix(magic=b"\x0a\x00\x00\x00\x00\x06", mask=b"\xff\xff\x00\x00\xff\xff"),),
+),)
+
+
+class MAXTCPDecoder(Decoder):
     name = "max"
-    api_version = 1
-    transports = (Transport.TCP, Transport.WS)
-    match_rules = (MatchRules(
-        host=("oneme.ru", "max.ru"),
-        prefix=(Prefix(magic=b"\x0a\x00\x00\x00\x00\x06", mask=b"\xff\xff\x00\x00\xff\xff"),),
-    ),)
+    transport = Transport.TCP
+    match_rules = MAX_MATCH_RULES
+
+    def new_session(self, conn: ConnMeta) -> MAXSession:
+        return MAXSession()
+
+
+class MAXWebSocketDecoder(Decoder):
+    name = "max"
+    transport = Transport.WS
+    ws_frames = ("binary",)
+    match_rules = MAX_MATCH_RULES
 
     def new_session(self, conn: ConnMeta) -> MAXSession:
         return MAXSession()

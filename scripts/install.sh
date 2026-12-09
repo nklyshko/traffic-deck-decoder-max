@@ -25,16 +25,13 @@ fi
 command -v "$PYTHON" >/dev/null 2>&1 || { printf 'MAX install: Python 3 is required to encode the package file URI.\n' >&2; exit 1; }
 SPEC="$("$PYTHON" -I -c 'from pathlib import Path; import sys; print("trafficdeck-max-decoder @ "+Path(sys.argv[1]).as_uri())' "$ROOT")"
 
-# Add also performs sync. Defer its activation so --activate switches only after the
-# explicit update has rebuilt same-version local sources instead of reusing a cached wheel.
-(
-  export GATEWAY_ADDR=127.0.0.1:0
-  "$TD" decoders add "$SPEC"
-)
+# Add also performs sync. Defer activation so --activate switches only after the
+# explicit update has rebuilt same-version local sources.
+"$TD" decoders add --no-activate "$SPEC"
 if [[ "$activate" = 1 ]]; then
-  UV_NO_CACHE=1 "$TD" decoders update
+  "$TD" decoders update
 else
-  UV_NO_CACHE=1 "$TD" decoders update --no-activate
+  "$TD" decoders update --no-activate
 fi
 printf '\nMAX installed as an external, noneditable decoder from %s\n' "$ROOT"
 if [[ "$activate" = 0 ]]; then
