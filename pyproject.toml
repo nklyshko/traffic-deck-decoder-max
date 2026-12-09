@@ -1,0 +1,30 @@
+[project]
+name = "trafficdeck-max-decoder"
+version = "0.1.0"
+description = "MAX messenger TCP and WebSocket decoder for TrafficDeck"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "trafficdeck-decoder-sdk>=1.0,<2",
+    "msgpack>=1.1",
+    "zstandard>=0.23",
+]
+
+[project.entry-points."trafficdeck.decoders"]
+max = "trafficdeck_max_decoder:MAXDecoder"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = ["pytest>=8.3", "lz4>=4.3"]
+
+[tool.uv]
+find-links = ["wheels"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trafficdeck_max_decoder"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
