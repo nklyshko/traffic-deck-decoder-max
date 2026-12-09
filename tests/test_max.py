@@ -9,11 +9,11 @@ import msgpack
 import pytest
 import zstandard
 
-from trafficdeck_decoder_sdk import Chunk, ConnMeta, Transport
+from trafficdeck_decoder_sdk import Chunk, ConnMeta, MatchMode, Transport, validate_decoder
 from trafficdeck_decoder_sdk.testing import decode_chunks, split_chunk
 from trafficdeck_max_decoder import decoder as maxmod
 from trafficdeck_max_decoder.decoder import (
-    CMD_NAMES, HEADER_LEN, MAXDecoder, MAXSession, OPCODE_NAMES, decode_frame,
+    CMD_NAMES, HEADER_LEN, MAXSession, MAXTCPDecoder, MAXWebSocketDecoder, OPCODE_NAMES, decode_frame,
     lz4_block_decompress, msgpack_sane, unpack_msgpack,
 )
 
@@ -50,6 +50,90 @@ def test_header_fields_labels_and_empty_ack():
             assert message.fields["max.seq"] == "65535" and message.fields["max.ver"] == "10"
 
 
+@pytest.mark.parametrize("opcode,name,request_payload,response_payload", [
+    (64, "SendMessage", {"chatId": -1, "message": {"cid": 7, "text": "synthetic", "attaches": [], "elements": []}, "notify": True},
+     {"chatId": -1, "message": {"cid": 7, "id": 8, "sender": 9, "text": "synthetic", "time": 1, "type": "USER"}, "mark": 0, "unread": 0}),
+    (65, "Typing", {"chatId": -1, "type": "TEXT"}, None),
+    (66, "DeleteMessages", {"chatId": -1, "messageIds": [8], "forMe": False}, {"chatId": -1, "messageIds": [8]}),
+    (181, "GetMessageReactionInfo", {"chatId": -1, "messageId": 8, "count": 20}, {"reactionInfo": None}),
+    (71, "GetMessagesByIds", {"chatId": -1, "messageIds": [8]}, {"chatId": -1, "messages": []}),
+    (115, "SubmitPassword", {"password": "synthetic-not-a-password", "trackId": "synthetic-track"}, {"profile": {}, "tokenAttrs": {}}),
+    (198, "GetCommonChats", {"count": 20, "userIds": [9]}, {"commonChats": [], "hasMore": False}),
+    (256, "GetOrganizations", {"organizationIds": [10]}, {"organizations": []}),
+    (289, "QrPoll", {"trackId": "synthetic-track"}, {"status": {}}),
+    (291, "QrFinish", {"trackId": "synthetic-track"}, {"passwordChallenge": {}, "tokenAttrs": {}}),
+    (30, "SyncAnimojiReactions", {"updatesSync": [{"sync": 0, "type": "ANIMOJI"}, {"sync": 1, "type": "REACTION"}]},
+     {"results": [{"animojiSetUpdates": {"1": 2}, "animojiUpdates": {"1": 2}, "sections": [], "sync": 2, "type": "ANIMOJI"},
+                  {"animojiUpdates": {}, "sections": [{"id": "POPULAR", "reactions": [1], "type": "REACTION", "updateTime": 2}],
+                   "sync": 2, "type": "REACTION"}]}),
+    (160, "GetBotWebAppUrl", {"botId": 9, "chatId": 1},
+     {"query_id": "synthetic-query", "url": "https://example.invalid/app#WebAppData=synthetic"}),
+    (240, "GetPinnedMessagesState", {"chatIds": [{"primaryId": -1, "type": 2}]},
+     {"pinnedMessagesStates": [{"chatId": {"primaryId": -1, "type": 2}, "lastPinnedMessageId": 8,
+                                "lastPinnedUpdateTime": 1, "totalPinnedMessagesCount": 1}]}),
+    (241, "GetPinnedMessages", {"chatId": {"primaryId": -1, "type": 2}, "from": 1, "backward": 30},
+     {"pinnedMessages": [{"id": 8, "text": "synthetic", "time": 1, "type": "CHANNEL"}]}),
+    (106, "GetBotPhoneAuth", {"botId": 9},
+     {"phone": "synthetic-not-a-phone", "authDate": 1, "hash": "synthetic-not-a-hash"}),
+    (308, "GetEntityButtons", {"entityId": {"chatId": {"primaryId": -1, "type": 2}}}, {"buttons": []}),
+])
+def test_payload_derived_request_response_names(opcode, name, request_payload, response_payload):
+    # Synthetic field shapes only; expectations intentionally independent of OPCODE_NAMES.
+    for cmd, from_client, value in ((0, True, request_payload), (1, False, response_payload)):
+        body = b"" if value is None else mp(value)
+        message = decode_frame(frame(body, opcode=opcode, cmd=cmd, seq=30, version=10), from_client)
+        assert message.fields["max.opcode"] == f"{name}({opcode})"
+        assert message.fields["max.seq"] == "30"
+        assert message.from_client is from_client
+        assert json.loads(message.payload) == ("[empty / ack]" if value is None else value)
+
+
+def test_server_message_notification_and_client_ack_share_name():
+    notification = {"chatId": -1, "message": {"id": 8, "text": "synthetic", "time": 1},
+                    "prevMessageId": 7, "mark": 0, "unread": 1, "ttl": 0}
+    ack = {"chatId": -1, "messageId": 8}
+    chunks = [
+        Chunk(False, frame(mp(notification), opcode=128, cmd=0, seq=1, version=10), ws_frame="binary"),
+        Chunk(True, frame(mp(ack), opcode=128, cmd=1, seq=1, version=10), ws_frame="binary"),
+    ]
+    messages = decode_chunks(MAXWebSocketDecoder(), chunks, ConnMeta(Transport.WS))
+    assert [m.fields["max.opcode"] for m in messages] == ["MessageNotification(128)"] * 2
+    assert [m.fields["max.cmd"] for m in messages] == ["Request(0)", "Response(1)"]
+    assert [m.from_client for m in messages] == [False, True]
+    assert [json.loads(m.payload) for m in messages] == [notification, ack]
+
+
+@pytest.mark.parametrize("opcode,name,payload", [
+    (130, "ReadStateNotification", {"chatId": -1, "mark": 8, "setAsUnread": False, "userId": 9}),
+    (132, "PresenceNotification", {"presence": {}, "userId": 9}),
+])
+def test_payload_derived_server_notification_names(opcode, name, payload):
+    message = decode_frame(frame(mp(payload), opcode=opcode, cmd=0, version=10), False)
+    assert message.fields["max.opcode"] == f"{name}({opcode})"
+    assert message.fields["max.cmd"] == "Request(0)"
+    assert not message.from_client
+    assert json.loads(message.payload) == payload
+
+
+def test_get_token_request_and_response_label():
+    for cmd, from_client, payload in (
+        (0, True, {"userId": 9, "value": "synthetic"}),
+        (1, False, {"token": "synthetic-not-a-token", "token_lifetime_ts": 100, "token_refresh_ts": 50}),
+    ):
+        message = decode_frame(frame(mp(payload), opcode=158, cmd=cmd, version=10), from_client)
+        assert message.fields["max.opcode"] == "GetToken(158)"
+        assert json.loads(message.payload) == payload
+
+
+@pytest.mark.parametrize("target", ["chatId", "userId"])
+def test_tentative_clear_draft_name_for_both_conversation_targets(target):
+    for cmd, from_client, value in ((0, True, {target: 1, "time": 0}), (1, False, None)):
+        message = decode_frame(frame(b"" if value is None else mp(value), opcode=177, cmd=cmd, version=10), from_client)
+        assert message.fields["max.opcode"] == "ClearDraft(177)"
+        assert message.from_client is from_client
+        assert json.loads(message.payload) == ("[empty / ack]" if value is None else value)
+
+
 def test_incremental_framing_directions_completion_timestamp_and_ws():
     client = frame(mp({"x": 1}), cmd=1, opcode=0xf001)
     server = frame(mp("srv"), cmd=2, opcode=0xf002)
@@ -63,8 +147,8 @@ def test_incremental_framing_directions_completion_timestamp_and_ws():
     assert not s.from_client and s.ts_unix_micros == 5
     assert c.fields["max.opcode"] == "op0xf001" and s.fields["max.opcode"] == "op0xf002"
     for size in range(1, len(client) + 1):
-        assert len(decode_chunks(MAXDecoder(), split_chunk(Chunk(True, client + client), size))) == 2
-    messages = decode_chunks(MAXDecoder(), [Chunk(True, client + server, ws_frame="binary")], ConnMeta(Transport.WS))
+        assert len(decode_chunks(MAXTCPDecoder(), split_chunk(Chunk(True, client + client), size))) == 2
+    messages = decode_chunks(MAXWebSocketDecoder(), [Chunk(True, client + server, ws_frame="binary")], ConnMeta(Transport.WS))
     assert len(messages) == 2
 
 
@@ -85,7 +169,7 @@ def test_undecodable_and_unhashable_keys_kept_raw(body):
 
 
 def test_json_conversion_bytes_keys_html_and_nonfinite():
-    value = {"bytes": b"\x01\xff", "nested": {7: [True, None, "<>& "]}}
+    value = {"bytes": b"\x01\xff", "nested": {7: [True, None, "<>&\u2028"]}}
     message = decode_frame(frame(mp(value)), True)
     assert message.payload == b'{"bytes":"01ff","nested":{"7":[true,null,"\\u003c\\u003e\\u0026\\u2028"]}}'
     for value in [math.inf, math.nan]:
@@ -153,14 +237,14 @@ def test_max_batch_output_is_bounded(monkeypatch):
 def test_lz4_bomb_bound_raw_and_logged_once(caplog):
     bomb = b"\x1fA\x01\x00" + b"\xff" * 300_000 + b"\x00"
     out, capped = lz4_block_decompress(bomb)
-    assert capped and len(out) <= 64 << 20
+    assert capped and len(out) <= maxmod.MAX_DECOMPRESSED
     deep = b"\x91" * 1000 + b"\xc0"
     messages = MAXSession().feed(Chunk(False, frame(bomb, comp=1) * 2 + frame(deep) + frame(b"\xc1")))
     assert messages[0].payload == bomb
-    assert "64 MiB" in messages[0].fields["max.limit"]
+    assert "15 MiB" in messages[0].fields["max.limit"]
     assert "deeper than 64" in messages[2].fields["max.limit"]
     assert "max.limit" not in messages[3].fields
-    assert caplog.text.count("64 MiB") == 1
+    assert caplog.text.count("15 MiB") == 1
 
 
 def test_zstd_bomb_bounded_unknown_size_and_window(monkeypatch):
@@ -207,14 +291,33 @@ def test_go_fuzz_regressions_and_deterministic_random_inputs():
         session.feed(Chunk(False, data[cut:]))
         session.feed(Chunk(True, data))
         out, _ = lz4_block_decompress(data)
-        assert len(out) <= 64 << 20
+        assert len(out) <= maxmod.MAX_DECOMPRESSED
 
 
-def test_max_matching_descriptor_retires_ip_hack():
-    decoder = MAXDecoder()
+@pytest.mark.parametrize("sample,expected", [
+    (b"", False),  # SNI/CONNECT without application bytes must not claim MAX.
+    (b"\x0a\x00\x00\x01\x00", False),
+    (b"GET / HTTP/1.1\r\n", False),
+    (b"PRI * HTTP/2.0\r\n", False),
+    (b"\x16\x03\x01\x00\x06\x01", False),
+    (b"\x0a\x00\x00\x01\x00\x13", False),
+    (b"\x0a\x00\x00\x01\x00\x06", True),
+    (frame(mp({"synthetic": True}), version=10, opcode=6, seq=65535), True),
+])
+@pytest.mark.parametrize("decoder_type", [MAXTCPDecoder, MAXWebSocketDecoder])
+def test_max_matching_requires_init_prefix_and_domain(sample, expected, decoder_type):
+    decoder = decoder_type()
+    validate_decoder(decoder)
+    assert len(decoder.match_rules) == 1
     rule = decoder.match_rules[0]
-    assert rule.host == ("oneme.ru", "max.ru") and not rule.ip_prefix
+    assert rule.combine == MatchMode.ALL
+    assert rule.host == ("oneme.ru", "max.ru")
+    assert not (rule.ip_prefix or rule.path_prefix or rule.needs_rpc)
+    assert not hasattr(decoder, "match")
+    assert len(rule.prefix) == 1
     prefix = rule.prefix[0]
-    sample = b"\x0a\x00\x00\x01\x00\x06"
-    assert all(a & m == b & m for a, b, m in zip(sample, prefix.magic, prefix.mask))
-    assert decoder.transports == (Transport.TCP, Transport.WS)
+    peek = sample[prefix.offset:prefix.offset + len(prefix.magic)]
+    matches = len(peek) == len(prefix.magic) and all(
+        a & m == b & m for a, b, m in zip(peek, prefix.magic, prefix.mask)
+    )
+    assert matches is expected

@@ -3,16 +3,30 @@ from importlib.metadata import distribution
 import subprocess
 import sys
 
-from trafficdeck_decoder_sdk import validate_decoder
-from trafficdeck_max_decoder import MAXDecoder
+from trafficdeck_decoder_sdk import ConnMeta, Transport, validate_decoder
+from trafficdeck_max_decoder import MAXTCPDecoder, MAXWebSocketDecoder
+from trafficdeck_max_decoder.decoder import MAXSession
 
 
-def test_entry_point_exports_compatible_decoder():
+def test_entry_points_export_independent_transport_decoders():
     dist = distribution("trafficdeck-max-decoder")
-    points = [ep for ep in dist.entry_points if ep.group == "trafficdeck.decoders"]
-    assert len(points) == 1 and points[0].name == "max"
-    assert points[0].load() is MAXDecoder
-    validate_decoder(points[0].load()())
+    points = {ep.name: ep for ep in dist.entry_points if ep.group == "trafficdeck.decoders"}
+    assert set(points) == {"max_tcp", "max_ws"}
+    sessions = []
+    for name, decoder_type, transport, ws_frames in (
+        ("max_tcp", MAXTCPDecoder, Transport.TCP, ()),
+        ("max_ws", MAXWebSocketDecoder, Transport.WS, ("binary",)),
+    ):
+        assert points[name].load() is decoder_type
+        decoder = points[name].load()()
+        validate_decoder(decoder)
+        assert decoder.name == "max" and decoder.transport == transport
+        assert decoder.ws_frames == ws_frames
+        assert not hasattr(decoder, "transports")
+        session = decoder.new_session(ConnMeta(transport=transport))
+        assert isinstance(session, MAXSession)
+        sessions.append(session)
+    assert sessions[0] is not sessions[1]
     assert all("trafficdeck-decoder-host" not in req and "trafficdeck-proto" not in req for req in dist.requires or [])
 
 

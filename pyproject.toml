@@ -11,7 +11,8 @@ dependencies = [
 ]
 
 [project.entry-points."trafficdeck.decoders"]
-max = "trafficdeck_max_decoder:MAXDecoder"
+max_tcp = "trafficdeck_max_decoder:MAXTCPDecoder"
+max_ws = "trafficdeck_max_decoder:MAXWebSocketDecoder"
 
 [build-system]
 requires = ["hatchling"]
@@ -20,8 +21,14 @@ build-backend = "hatchling.build"
 [dependency-groups]
 dev = ["pytest>=8.3", "lz4>=4.3"]
 
-[tool.uv]
-find-links = ["wheels"]
+[[tool.uv.index]]
+name = "trafficdeck-sdk"
+url = "wheels"
+format = "flat"
+explicit = true
+
+[tool.uv.sources]
+trafficdeck-decoder-sdk = { index = "trafficdeck-sdk" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/trafficdeck_max_decoder"]

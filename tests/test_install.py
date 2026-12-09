@@ -42,10 +42,10 @@ def test_install_dispatch_and_quoted_paths(tmp_path, activate):
     result = subprocess.run(["bash", str(repo / "scripts/install.sh"), "--activate" if activate else "--no-activate"], env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     add, update = calls(log)
-    assert add["args"] == ["decoders", "add", "trafficdeck-max-decoder @ " + repo.as_uri()]
-    assert add["addr"] == "127.0.0.1:0"
+    assert add["args"] == ["decoders", "add", "--no-activate", "trafficdeck-max-decoder @ " + repo.as_uri()]
+    assert add["addr"] == update["addr"] == env["GATEWAY_ADDR"]
     assert update["args"] == ["decoders", "update"] + ([] if activate else ["--no-activate"])
-    assert update["addr"] == env["GATEWAY_ADDR"] and update["no_cache"] == "1"
+    assert add["no_cache"] is None and update["no_cache"] is None
     assert add["home"] == update["home"] == env["TRAFFIC_DECK_HOME"]
 
 
