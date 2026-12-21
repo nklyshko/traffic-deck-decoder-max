@@ -228,6 +228,28 @@ def test_zstd_truncation_concatenation_and_checksums():
     assert json.loads(decode_frame(frame(a + b, comp=255), True).payload) == {"hello": "world"}
 
 
+def test_raw_preserves_complete_frames_across_chunks():
+    frames = [frame(zstandard.ZstdCompressor().compress(mp(42)), comp=255),
+              frame(), frame(b"\xc1"), frame(b"bad", comp=255)]
+    session = MAXSession()
+    assert session.feed(Chunk(True, frames[0][:7])) == []
+    messages = session.feed(Chunk(True, b"".join(frames)[7:]))
+    assert [message.raw for message in messages] == frames
+    assert messages[0].payload == b"42"
+
+
+def test_raw_never_displaces_decoded_payloads(monkeypatch, caplog):
+    monkeypatch.setattr(maxmod, "MAX_DECOMPRESSED", 1024)
+    body = b"\xc1" * 400
+    session = MAXSession()
+    chunk = Chunk(False, frame(body) + frame())
+    messages = session.feed(chunk)
+    session.feed(chunk)
+    assert len([r for r in caplog.records if r.levelname == "WARNING" and "gRPC batch budget" in r.message]) == 1
+    assert [m.payload for m in messages] == [body, b'"[empty / ack]"']
+    assert [m.raw for m in messages] == [b"", frame()]
+
+
 def test_max_batch_output_is_bounded(monkeypatch):
     monkeypatch.setattr(maxmod, "MAX_MESSAGES_PER_CHUNK", 2)
     with pytest.raises(ValueError, match="too many"):

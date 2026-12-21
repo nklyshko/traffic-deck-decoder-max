@@ -1,6 +1,7 @@
 """MAX's 10-byte stream framing, including the hardened Go decoder's raw fallbacks."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 import io
@@ -412,13 +413,13 @@ def decode_frame(frame: bytes, from_client: bool, ts: int = 0) -> Message:
     }
     raw = frame[HEADER_LEN:]
     if not raw:
-        return Message(from_client, b'"[empty / ack]"', "application/json", ts, fields)
+        return Message(from_client, b'"[empty / ack]"', "application/json", ts, fields, raw=frame)
     try:
         body = decompress_body(raw, comp)
     except (ValueError, zstandard.ZstdError) as exc:
         if isinstance(exc, _TooLarge):
             fields[LIMIT_FIELD] = f"decompresses past {MAX_DECOMPRESSED >> 20} MiB; kept compressed"
-        return Message(from_client, raw, "application/octet-stream", ts, fields)
+        return Message(from_client, raw, "application/octet-stream", ts, fields, raw=frame)
     value, ok, limit = unpack_msgpack(body)
     if limit:
         fields[LIMIT_FIELD] = limit
@@ -428,10 +429,10 @@ def decode_frame(frame: bytes, from_client: bool, ts: int = 0) -> Message:
             text = _go_json(json_safe(value))
             text = text.replace("&", "\\u0026").replace("<", "\\u003c").replace(">", "\\u003e")
             text = text.replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
-            return Message(from_client, text.encode(), "application/json", ts, fields)
+            return Message(from_client, text.encode(), "application/json", ts, fields, raw=frame)
         except (ValueError, TypeError, OverflowError):
             pass
-    return Message(from_client, body, "application/octet-stream", ts, fields)
+    return Message(from_client, body, "application/octet-stream", ts, fields, raw=frame)
 
 
 class MAXSession(Session):
@@ -463,6 +464,20 @@ class MAXSession(Session):
             offset += length
         if offset:
             del buf[:offset]
+        # Reserve space for every decoded payload before spending the remaining budget on optional raw frames.
+        remaining = MAX_DECOMPRESSED - output_bytes
+        if offset > remaining:
+            if "raw_budget" not in self._logged:
+                self._logged.add("raw_budget")
+                logging.getLogger(__name__).warning(
+                    "MAX raw frame data omitted: %d bytes exceed the remaining gRPC batch budget of %d bytes "
+                    "(once per connection)", offset, remaining,
+                )
+            for i, message in enumerate(messages):
+                if len(message.raw) <= remaining:
+                    remaining -= len(message.raw)
+                else:
+                    messages[i] = replace(message, raw=b"")
         return messages
 
 

@@ -114,6 +114,9 @@ SDK export and `uv.lock` are for standalone development, not transitive host ins
 - Plain, bounded raw LZ4 block, and zstd payloads.
 - MessagePack service-byte prefixes, boxed IDs and non-string map keys.
 - Header fields, JSON payloads and raw fallback for malformed/unsupported encodings.
+- `Message.raw` contains the original MAX frame, including the ten-byte header and any
+  compression. Decoded payloads take priority: frames that do not fit the remaining
+  15 MiB batch budget are omitted from per-message raw inspection.
 - Matching requires both the masked MAX INIT prefix (`0a 00 ?? ?? 00 06`) and
   an `oneme.ru` or `max.ru` hostname (including subdomains) for TCP and binary
   WebSocket payloads. Each registration declares `MatchMode.ALL`; the gateway
