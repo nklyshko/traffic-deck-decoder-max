@@ -1,17 +1,13 @@
 TRAFFICDECK_BIN ?= trafficdeck
-PYTHON ?= python3
 
-.PHONY: install install-activate test help
+.PHONY: install-editable test help
 .DEFAULT_GOAL := help
 
-install: ## Install into existing TrafficDeck; activate on next gateway launch
-	TRAFFICDECK_BIN="$(TRAFFICDECK_BIN)" PYTHON="$(PYTHON)" bash scripts/install.sh --no-activate
+install-editable: ## Install this checkout editable into the running TrafficDeck gateway
+	"$(TRAFFICDECK_BIN)" decoders install --editable .
 
-install-activate: ## Install and restart the matching running decoder host
-	TRAFFICDECK_BIN="$(TRAFFICDECK_BIN)" PYTHON="$(PYTHON)" bash scripts/install.sh --activate
-
-test: ## Run decoder and installer tests
+test: ## Run decoder tests
 	uv run --locked --group dev python -m pytest
 
 help:
-	@printf '%s\n' 'make install          Install MAX into an already installed TrafficDeck' 'make install-activate Install and activate (interrupts active decoder sessions)' 'make test             Run tests' 'Override executable: make install TRAFFICDECK_BIN=/path/to/trafficdeck'
+	@printf '%s\n' 'make install-editable Install this checkout editable into a running TrafficDeck' 'make test             Run tests' 'Override executable: make install-editable TRAFFICDECK_BIN=/path/to/trafficdeck'

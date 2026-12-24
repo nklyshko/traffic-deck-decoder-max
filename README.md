@@ -36,45 +36,51 @@ supported encodings and payload-derived opcode names.
 
 ## Use with TrafficDeck
 
-You need [TrafficDeck](https://github.com/nklyshko/traffic-deck#install), Python 3 and
-`uv` on PATH. From this repository run:
+You need [TrafficDeck](https://github.com/nklyshko/traffic-deck#install), Python 3.12+ and
+`uv` on PATH. Start TrafficDeck (or `trafficdeck serve` for headless use) first, stop any
+active capture, import or redecode, then run commands in another terminal with the same
+`TRAFFIC_DECK_HOME`:
 
 ```sh
-make install
-# Or select the installed executable explicitly:
-make install TRAFFICDECK_BIN=/path/to/installed/trafficdeck
-```
-
-The repository's `scripts/install.sh` enrolls MAX through `trafficdeck decoders add` as a
-noneditable local package, then calls `decoders update --no-activate` to rebuild updated
-same-version source without reusing a cached wheel. No TrafficDeck checkout, SDK export,
-repository venv or `uv sync` is needed by the person installing it: TrafficDeck provides the
-runtime SDK and manages the execution environment. Dependencies may be downloaded.
-Running gateways are left alone; restart TrafficDeck to use the prepared environment.
-To install and activate immediately (interrupting active decoder sessions), use:
-
-```sh
-make install-activate
-```
-
-The script can also be invoked directly with `--activate` or `--no-activate`.
-`TRAFFICDECK_BIN` selects the executable and `PYTHON` the Python 3 interpreter; values are
-single executable names or paths, not shell command strings. `TRAFFIC_DECK_HOME` selects
-TrafficDeck's user configuration. No sudo or writes to the frozen application prefix occur.
-Existing unrelated decoder declarations are preserved, but explicit update can refresh
-all configured packages/dependencies, not only MAX. Reconcile a previous editable or
-different-path MAX enrollment before installing to avoid duplicate package declarations.
-
-For active decoder development instead of a noneditable installation:
-
-```sh
-trafficdeck decoders add --editable /path/to/traffic-deck-max-decoder
+trafficdeck decoders install https://github.com/nklyshko/traffic-deck-decoder-max.git
 trafficdeck decoders list
 ```
 
-Installations do not automatically fetch this repository. Re-run `make install` after
-pulling source changes. For editable mode, code edits need `trafficdeck decoders restart`;
-dependency changes need `trafficdeck decoders sync`.
+TrafficDeck also accepts SSH URLs (`git@github.com:nklyshko/traffic-deck-decoder-max.git`
+or `ssh://...`) and optional `--branch NAME`, `--tag TAG`, or `--rev SHA` pins. No local
+clone, SDK export, repository venv or `uv sync` is needed to install it: TrafficDeck
+provides the runtime SDK, manages the execution environment transactionally through the
+running gateway's `$TRAFFIC_DECK_HOME/run/admin.sock`, and activates the updated host once
+validation succeeds. Dependencies may be downloaded, and `install` authorizes third-party
+code execution without a second prompt. No sudo or writes to the frozen application prefix
+occur.
+
+To update a Git installation (previews revision and dependency changes and asks for
+confirmation; pass `--yes` to skip the prompt) or remove it:
+
+```sh
+trafficdeck decoders update trafficdeck-max-decoder
+trafficdeck decoders remove trafficdeck-max-decoder
+```
+
+To switch sources, branches, tags, or pins, remove `trafficdeck-max-decoder` first and
+install it again.
+
+For active decoder development from a local checkout instead of a Git installation:
+
+```sh
+trafficdeck decoders install --editable /path/to/traffic-deck-max-decoder
+# Or from this repository:
+make install-editable
+# Select the executable explicitly:
+make install-editable TRAFFICDECK_BIN=/path/to/trafficdeck
+```
+
+For editable installations, code edits need `trafficdeck decoders restart` (`reload`
+discovers additions, not edits to already imported code). Dependency changes in
+`pyproject.toml` need `trafficdeck decoders remove trafficdeck-max-decoder` followed by
+reinstalling `--editable` (removal never deletes your checkout).
+
 To test against an existing capture without storing a session:
 
 ```sh

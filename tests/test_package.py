@@ -1,7 +1,9 @@
 """The decoder is discovered as an external distribution, without host internals."""
 from importlib.metadata import distribution
+from pathlib import Path
 import subprocess
 import sys
+import tomllib
 
 from trafficdeck_decoder_sdk import ConnMeta, Transport, validate_decoder
 from trafficdeck_max_decoder import MAXTCPDecoder, MAXWebSocketDecoder
@@ -33,3 +35,10 @@ def test_entry_points_export_independent_transport_decoders():
 def test_import_uses_only_public_sdk():
     result = subprocess.run([sys.executable, "-I", "-c", "import trafficdeck_max_decoder,sys; assert 'trafficdeck_decoders' not in sys.modules; assert 'grpc' not in sys.modules"], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+
+
+def test_pyproject_declares_no_transitive_uv_sdk_index():
+    pyproject = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    uv_config = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool", {}).get("uv", {})
+    assert "sources" not in uv_config
+    assert "index" not in uv_config
